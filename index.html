@@ -152,4 +152,799 @@
       border: 1px solid var(--border);
       color: var(--text);
       padding: 10px 12px;
-      border-radius: 8
+      border-radius: 8px;
+      font-size: 0.95rem;
+    }
+    textarea { font-family: monospace; font-size: 0.8rem; min-height: 90px; resize: vertical; }
+    .inline-form { display: flex; gap: 8px; }
+    .inline-form input { flex: 1; }
+    .helper { font-size: 0.82rem; color: var(--muted); line-height: 1.45; margin-bottom: 12px; }
+
+    /* Sheet Pills */
+    .sheet-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .pill {
+      padding: 8px 14px;
+      border-radius: 99px;
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    .empty-state { text-align: center; color: var(--muted); padding: 28px 12px; font-size: 0.9rem; }
+
+    /* Analytics */
+    .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; }
+    @media (min-width: 520px) { .stats-grid { grid-template-columns: repeat(4, 1fr); } }
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .stat-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .stat-val { font-size: 1.45rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .trend-up { color: var(--green); }
+    .trend-down { color: var(--red); }
+
+    .chart-box { width: 100%; overflow: hidden; }
+    svg { width: 100%; height: 220px; display: block; }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 0.85rem; color: var(--muted); }
+
+    /* Bottom Nav */
+    nav {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-around;
+      padding: 8px 4px;
+    }
+    nav button {
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 8px 18px;
+      border-radius: 8px;
+    }
+    nav button.active { color: var(--accent); background: rgba(59, 130, 246, 0.12); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Latency Tracker</h1>
+  <div class="header-right">
+    <button class="btn-ghost btn-sm" onclick="openMediaPopOut()">Pop-Out</button>
+    <span class="badge">v1.4</span>
+  </div>
+</header>
+
+<main>
+  <!-- TIMER TAB -->
+  <section id="tab-timer" class="tab-view active">
+    <div class="card">
+      <div class="timer-display" id="display">00:00.0</div>
+      <div class="btn-row">
+        <button id="startPauseBtn" class="btn-primary" onclick="toggleTimer()">Start</button>
+        <button class="btn-ghost" onclick="resetTimer()">Reset</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size: 1rem; margin-bottom: 6px;">Log Session</h3>
+      <label for="logSheet">Spreadsheet / Category</label>
+      <select id="logSheet"></select>
+
+      <label for="manualTime">Duration (auto-filled by timer, or enter MM:SS)</label>
+      <input id="manualTime" type="text" placeholder="e.g. 05:30" />
+
+      <label for="logNotes">Notes (optional)</label>
+      <input id="logNotes" type="text" placeholder="e.g. morning, edging, relaxed..." />
+
+      <div style="margin-top: 16px;">
+        <button class="btn-green" style="width: 100%;" onclick="saveEntry()">Save to Spreadsheet</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SPREADSHEETS TAB -->
+  <section id="tab-sheets" class="tab-view">
+    <div class="card">
+      <h3 style="font-size: 1rem; margin-bottom: 10px;">Create New Spreadsheet</h3>
+      <div class="inline-form">
+        <input id="newSheetName" type="text" placeholder="e.g. Solo, Partner, Training..." />
+        <button class="btn-primary" onclick="createSheet()">Add</button>
+      </div>
+    </div>
+
+    <div class="sheet-pills" id="sheetPills"></div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3 id="activeSheetTitle" style="font-size: 1rem;">Spreadsheet</h3>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-ghost btn-sm" onclick="exportCSV()">Export CSV</button>
+          <button class="btn-red btn-sm" onclick="deleteActiveSheet()">Delete Sheet</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Duration</th>
+              <th>Notes</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="sheetTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ANALYTICS TAB (WITH DATA SUBSECTION BELOW) -->
+  <section id="tab-analytics" class="tab-view">
+    <div class="card" style="padding: 14px 20px;">
+      <label for="analyticsFilter" style="margin-top:0;">Filter by Spreadsheet</label>
+      <select id="analyticsFilter" onchange="renderAnalytics()"></select>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Average</div>
+        <div class="stat-val" id="statAvg">--:--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Personal Best</div>
+        <div class="stat-val" id="statBest">--:--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Sessions</div>
+        <div class="stat-val" id="statCount">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Trend</div>
+        <div class="stat-val" id="statTrend">--</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toggle-row">
+        <strong style="color: var(--text);">Duration Over Time</strong>
+        <label style="margin:0; display:flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" id="showBenchmark" checked onchange="renderAnalytics()" style="width:auto;" />
+          5.4m Median Line
+        </label>
+      </div>
+      <div class="chart-box" id="chartContainer"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size: 1rem; margin-bottom: 10px;">Averages by Spreadsheet</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Spreadsheet</th>
+              <th>Sessions</th>
+              <th>Average</th>
+              <th>Best</th>
+            </tr>
+          </thead>
+          <tbody id="categorySummaryBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- DATA & BACKUP SUBSECTION -->
+    <div class="section-divider">Data & Backups</div>
+
+    <div class="card">
+      <h3 style="font-size: 1rem; margin-bottom: 8px;">Backup Your Data</h3>
+      <p class="helper">Save a backup before switching devices or periodically as a safety net.</p>
+      <div class="btn-row" style="justify-content: flex-start;">
+        <button class="btn-primary btn-sm" onclick="exportBackupFile()">Download .JSON Backup</button>
+        <button class="btn-ghost btn-sm" onclick="copyBackupCode()">Copy Backup Code</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size: 1rem; margin-bottom: 8px;">Restore / Carry Over Data</h3>
+      <p class="helper">Load a <code>.json</code> backup file from a previous version, or paste a copied backup code below.</p>
+
+      <label for="importFile">Option 1: Upload .JSON Backup File</label>
+      <input type="file" id="importFile" accept=".json,application/json" onchange="importBackupFile(event)" />
+
+      <label for="importText">Option 2: Paste Backup Code</label>
+      <textarea id="importText" placeholder='Paste your {"schemaVersion":1,...} backup code here...'></textarea>
+      <div style="margin-top: 12px;">
+        <button class="btn-green" style="width: 100%;" onclick="importBackupText()">Restore from Code</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- HIDDEN MEDIA PIP ELEMENTS (Unmuted with silent audio track for Android PiP controls) -->
+<canvas id="pipCanvas" width="320" height="180"></canvas>
+<video id="pipVideo" playsinline></video>
+
+<!-- FALLBACK IN-APP MINI OVERLAY -->
+<div id="miniOverlay">
+  <span class="status-dot" id="miniDot"></span>
+  <span class="mini-status-text" id="miniStatus">Idle</span>
+  <button class="btn-green btn-sm" onclick="startTimer()">Start</button>
+  <button class="btn-red btn-sm" onclick="stopTimer()">Stop</button>
+  <button class="mini-close" onclick="closeMiniOverlay()" title="Close">✕</button>
+</div>
+
+<nav>
+  <button class="active" onclick="switchTab('timer', this)">Timer</button>
+  <button onclick="switchTab('sheets', this)">Sheets</button>
+  <button onclick="switchTab('analytics', this)">Analytics</button>
+</nav>
+
+<script>
+  const STORAGE_KEY = "latency_tracker_v1";
+  const CURRENT_SCHEMA_VERSION = 1;
+
+  let data = loadData();
+  let activeSheetId = data.sheets[0]?.id || null;
+
+  // Timer state
+  let running = false;
+  let startTime = 0;
+  let elapsedMs = 0;
+  let timerInterval = null;
+
+  // Media PiP state
+  const pipCanvas = document.getElementById("pipCanvas");
+  const pipCtx = pipCanvas.getContext("2d");
+  const pipVideo = document.getElementById("pipVideo");
+  let pipInitialized = false;
+  let isSyncingVideo = false;
+  let audioCtx = null;
+
+  function drawPipFrame() {
+    const w = pipCanvas.width;
+    const h = pipCanvas.height;
+
+    pipCtx.fillStyle = "#181c24";
+    pipCtx.fillRect(0, 0, w, h);
+
+    const cx = w / 2 - 58;
+    const cy = h / 2;
+    if (running) {
+      const pulse = (Math.sin(Date.now() / 260) + 1) / 2;
+      pipCtx.beginPath();
+      pipCtx.arc(cx, cy, 14 + pulse * 14, 0, Math.PI * 2);
+      pipCtx.fillStyle = `rgba(16, 185, 129, ${(1 - pulse) * 0.45})`;
+      pipCtx.fill();
+    }
+
+    pipCtx.beginPath();
+    pipCtx.arc(cx, cy, 14, 0, Math.PI * 2);
+    pipCtx.fillStyle = running ? "#10b981" : "#64748b";
+    pipCtx.fill();
+
+    pipCtx.fillStyle = running ? "#10b981" : "#94a3b8";
+    pipCtx.font = "bold 28px -apple-system, BlinkMacSystemFont, sans-serif";
+    pipCtx.textBaseline = "middle";
+    pipCtx.textAlign = "left";
+    pipCtx.fillText(running ? "LIVE" : (elapsedMs > 0 ? "PAUSED" : "READY"), cx + 30, cy);
+
+    pipCtx.fillStyle = "#64748b";
+    pipCtx.font = "13px -apple-system, BlinkMacSystemFont, sans-serif";
+    pipCtx.textAlign = "center";
+    pipCtx.fillText("Tap Play / Pause to Start & Stop", w / 2, h - 22);
+
+    requestAnimationFrame(drawPipFrame);
+  }
+
+  function createSilentAudioTrack() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContextClass();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0; // Completely silent
+    const dest = audioCtx.createMediaStreamDestination();
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start();
+    return dest.stream.getAudioTracks()[0];
+  }
+
+  function registerMediaSession() {
+    if (!("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: "Latency Tracker",
+      artist: "Session Timer"
+    });
+    navigator.mediaSession.setActionHandler("play", () => startTimer());
+    navigator.mediaSession.setActionHandler("pause", () => stopTimer());
+    navigator.mediaSession.playbackState = running ? "playing" : "paused";
+  }
+
+  function initPipVideo() {
+    if (pipInitialized) return;
+    drawPipFrame();
+    const videoStream = pipCanvas.captureStream(15);
+
+    // Attach silent audio track so Android Chrome enables Play/Pause in PiP
+    try {
+      const silentTrack = createSilentAudioTrack();
+      videoStream.addTrack(silentTrack);
+    } catch (e) {}
+
+    pipVideo.srcObject = videoStream;
+
+    pipVideo.addEventListener("play", () => {
+      if (isSyncingVideo) return;
+      if (!running) startTimer();
+    });
+
+    pipVideo.addEventListener("pause", () => {
+      if (isSyncingVideo) return;
+      if (running) stopTimer();
+    });
+
+    pipInitialized = true;
+  }
+
+  async function openMediaPopOut() {
+    try {
+      initPipVideo();
+      if (audioCtx && audioCtx.state === "suspended") {
+        await audioCtx.resume();
+      }
+
+      isSyncingVideo = true;
+      await pipVideo.play();
+      isSyncingVideo = false;
+
+      registerMediaSession();
+
+      if (document.pictureInPictureEnabled && !pipVideo.disablePictureInPicture) {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else {
+          await pipVideo.requestPictureInPicture();
+        }
+      } else if (typeof pipVideo.webkitSetPresentationMode === "function") {
+        const mode = pipVideo.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture";
+        pipVideo.webkitSetPresentationMode(mode);
+      } else {
+        throw new Error("PiP not supported");
+      }
+
+      syncPipPlayback();
+    } catch (err) {
+      document.getElementById("miniOverlay").classList.add("visible");
+      syncTimerUI();
+    }
+  }
+
+  function syncPipPlayback() {
+    if (!pipInitialized) return;
+    isSyncingVideo = true;
+    if (running && pipVideo.paused) {
+      pipVideo.play().catch(() => {});
+    } else if (!running && !pipVideo.paused) {
+      pipVideo.pause();
+    }
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.playbackState = running ? "playing" : "paused";
+    }
+    setTimeout(() => { isSyncingVideo = false; }, 120);
+  }
+
+  function closeMiniOverlay() {
+    document.getElementById("miniOverlay").classList.remove("visible");
+  }
+
+  // Data Management
+  function migrateData(raw) {
+    if (!raw || !Array.isArray(raw.sheets)) throw new Error("Invalid backup format.");
+    const migrated = {
+      schemaVersion: raw.schemaVersion || 1,
+      exportedAt: raw.exportedAt || new Date().toISOString(),
+      sheets: raw.sheets.map(s => ({
+        id: s.id || "sheet_" + Date.now() + Math.random(),
+        name: s.name || "Untitled",
+        entries: Array.isArray(s.entries) ? s.entries : []
+      }))
+    };
+    migrated.schemaVersion = CURRENT_SCHEMA_VERSION;
+    return migrated;
+  }
+
+  function loadData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return migrateData(JSON.parse(raw));
+    } catch (e) {}
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      sheets: [
+        { id: "sheet_1", name: "Solo", entries: [] },
+        { id: "sheet_2", name: "Partner", entries: [] }
+      ]
+    };
+  }
+
+  function saveData() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (e) {
+      alert("Could not save to browser storage. Use the Backup section under Analytics.");
+    }
+  }
+
+  // Timer Core
+  function startTimer() {
+    if (running) return;
+    running = true;
+    startTime = Date.now() - elapsedMs;
+    timerInterval = setInterval(() => {
+      elapsedMs = Date.now() - startTime;
+      document.getElementById("display").textContent = formatTimerMs(elapsedMs);
+      document.getElementById("manualTime").value = formatDuration(elapsedMs / 1000);
+    }, 100);
+    syncTimerUI();
+    syncPipPlayback();
+  }
+
+  function stopTimer() {
+    if (!running) return;
+    running = false;
+    clearInterval(timerInterval);
+    syncTimerUI();
+    syncPipPlayback();
+  }
+
+  function toggleTimer() {
+    if (running) stopTimer();
+    else startTimer();
+  }
+
+  function resetTimer() {
+    stopTimer();
+    elapsedMs = 0;
+    document.getElementById("display").textContent = "00:00.0";
+    document.getElementById("manualTime").value = "";
+    syncTimerUI();
+  }
+
+  function syncTimerUI() {
+    const btn = document.getElementById("startPauseBtn");
+    if (running) {
+      btn.textContent = "Stop";
+      btn.className = "btn-red";
+    } else {
+      btn.textContent = elapsedMs > 0 ? "Resume" : "Start";
+      btn.className = "btn-primary";
+    }
+
+    const dot = document.getElementById("miniDot");
+    const status = document.getElementById("miniStatus");
+    if (running) {
+      dot.classList.add("running");
+      status.classList.add("running");
+      status.textContent = "Live";
+    } else {
+      dot.classList.remove("running");
+      status.classList.remove("running");
+      status.textContent = elapsedMs > 0 ? "Paused" : "Idle";
+    }
+  }
+
+  // Backup & Restore
+  function getBackupString() {
+    const payload = { ...data, schemaVersion: CURRENT_SCHEMA_VERSION, exportedAt: new Date().toISOString() };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  function exportBackupFile() {
+    const blob = new Blob([getBackupString()], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `latency-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function copyBackupCode() {
+    const text = getBackupString();
+    try {
+      await navigator.clipboard.writeText(text);
+      alert("Backup code copied!");
+    } catch (e) {
+      document.getElementById("importText").value = text;
+      alert("Clipboard blocked—your backup code is in the box below to copy manually.");
+    }
+  }
+
+  function applyImportedData(jsonString) {
+    try {
+      const upgraded = migrateData(JSON.parse(jsonString));
+      const totalEntries = upgraded.sheets.reduce((sum, s) => sum + s.entries.length, 0);
+      if (!confirm(`Restore ${upgraded.sheets.length} spreadsheets (${totalEntries} total sessions)?`)) return;
+      data = upgraded;
+      activeSheetId = data.sheets[0]?.id || null;
+      saveData();
+      renderAll();
+      document.getElementById("importText").value = "";
+      document.getElementById("importFile").value = "";
+      alert("Data restored successfully!");
+    } catch (e) {
+      alert("Invalid backup file or code.");
+    }
+  }
+
+  function importBackupFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => applyImportedData(e.target.result);
+    reader.readAsText(file);
+  }
+
+  function importBackupText() {
+    const text = document.getElementById("importText").value.trim();
+    if (!text) return alert("Paste a backup code first.");
+    applyImportedData(text);
+  }
+
+  // Formatting
+  function formatDuration(sec) {
+    const s = Math.max(0, Math.round(sec));
+    return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function formatTimerMs(ms) {
+    const totalSec = ms / 1000;
+    return `${String(Math.floor(totalSec / 60)).padStart(2, "0")}:${String(Math.floor(totalSec % 60)).padStart(2, "0")}.${Math.floor((ms % 1000) / 100)}`;
+  }
+
+  function parseManualTime(str) {
+    const clean = str.trim();
+    if (!clean) return null;
+    if (clean.includes(":")) {
+      const [m, s] = clean.split(":").map(Number);
+      if (isNaN(m) || isNaN(s)) return null;
+      return m * 60 + s;
+    }
+    const n = Number(clean);
+    return isNaN(n) ? null : n;
+  }
+
+  function saveEntry() {
+    stopTimer();
+    const sheetId = document.getElementById("logSheet").value;
+    const seconds = parseManualTime(document.getElementById("manualTime").value);
+    const notes = document.getElementById("logNotes").value.trim();
+
+    if (!sheetId) return alert("Create a spreadsheet first.");
+    if (seconds === null || seconds <= 0) return alert("Run the timer or enter a valid duration (MM:SS).");
+
+    const sheet = data.sheets.find(s => s.id === sheetId);
+    sheet.entries.push({ id: "e_" + Date.now(), date: new Date().toISOString(), seconds, notes });
+
+    saveData();
+    resetTimer();
+    document.getElementById("logNotes").value = "";
+    renderAll();
+    alert(`Saved ${formatDuration(seconds)} to "${sheet.name}"`);
+  }
+
+  // Spreadsheets
+  function createSheet() {
+    const input = document.getElementById("newSheetName");
+    const name = input.value.trim();
+    if (!name) return;
+    const newSheet = { id: "sheet_" + Date.now(), name, entries: [] };
+    data.sheets.push(newSheet);
+    activeSheetId = newSheet.id;
+    input.value = "";
+    saveData();
+    renderAll();
+  }
+
+  function deleteActiveSheet() {
+    if (data.sheets.length <= 1) return alert("You must keep at least one spreadsheet.");
+    const sheet = data.sheets.find(s => s.id === activeSheetId);
+    if (!confirm(`Delete "${sheet.name}" and all its entries?`)) return;
+    data.sheets = data.sheets.filter(s => s.id !== activeSheetId);
+    activeSheetId = data.sheets[0].id;
+    saveData();
+    renderAll();
+  }
+
+  function deleteEntry(sheetId, entryId) {
+    const sheet = data.sheets.find(s => s.id === sheetId);
+    sheet.entries = sheet.entries.filter(e => e.id !== entryId);
+    saveData();
+    renderAll();
+  }
+
+  function exportCSV() {
+    const sheet = data.sheets.find(s => s.id === activeSheetId);
+    if (!sheet) return;
+    const rows = [["Date", "Duration (MM:SS)", "Seconds", "Notes"]];
+    sheet.entries.forEach(e => {
+      rows.push([
+        new Date(e.date).toLocaleString().replace(/,/g, ""),
+        formatDuration(e.seconds),
+        e.seconds,
+        `"${(e.notes || "").replace(/"/g, '""')}"`
+      ]);
+    });
+    const blob = new Blob([rows.map(r => r.join(",")).join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${sheet.name.toLowerCase().replace(/\s+/g, "_")}_log.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // Rendering
+  function renderDropdowns() {
+    const logSelect = document.getElementById("logSheet");
+    const filterSelect = document.getElementById("analyticsFilter");
+    const prevLog = logSelect.value;
+    const prevFilter = filterSelect.value;
+
+    logSelect.innerHTML = data.sheets.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+    if (data.sheets.some(s => s.id === prevLog)) logSelect.value = prevLog;
+
+    filterSelect.innerHTML = `<option value="ALL">All Spreadsheets</option>` +
+      data.sheets.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+    if (prevFilter === "ALL" || data.sheets.some(s => s.id === prevFilter)) filterSelect.value = prevFilter;
+  }
+
+  function renderSheets() {
+    const pills = document.getElementById("sheetPills");
+    pills.innerHTML = data.sheets.map(s =>
+      `<button class="pill ${s.id === activeSheetId ? "active" : ""}" onclick="activeSheetId='${s.id}'; renderSheets();">${s.name} (${s.entries.length})</button>`
+    ).join("");
+
+    const sheet = data.sheets.find(s => s.id === activeSheetId) || data.sheets[0];
+    if (!sheet) return;
+    document.getElementById("activeSheetTitle").textContent = sheet.name;
+
+    const tbody = document.getElementById("sheetTableBody");
+    if (sheet.entries.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-state">No entries yet. Use the Timer tab to log your first session.</td></tr>`;
+      return;
+    }
+
+    const sorted = [...sheet.entries].sort((a, b) => new Date(b.date) - new Date(a.date));
+    tbody.innerHTML = sorted.map(e => `
+      <tr>
+        <td>${new Date(e.date).toLocaleDateString()}</td>
+        <td><strong>${formatDuration(e.seconds)}</strong></td>
+        <td style="color:var(--muted);">${e.notes || "—"}</td>
+        <td style="text-align:right;">
+          <button class="btn-ghost btn-sm" onclick="deleteEntry('${sheet.id}', '${e.id}')">✕</button>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  function renderAnalytics() {
+    const filter = document.getElementById("analyticsFilter").value || "ALL";
+    let entries = [];
+    if (filter === "ALL") data.sheets.forEach(s => entries.push(...s.entries));
+    else {
+      const sheet = data.sheets.find(s => s.id === filter);
+      if (sheet) entries = [...sheet.entries];
+    }
+    entries.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    const count = entries.length;
+    document.getElementById("statCount").textContent = count;
+
+    if (count === 0) {
+      document.getElementById("statAvg").textContent = "--:--";
+      document.getElementById("statBest").textContent = "--:--";
+      document.getElementById("statTrend").textContent = "--";
+      document.getElementById("statTrend").className = "stat-val";
+      document.getElementById("chartContainer").innerHTML = `<div class="empty-state">Log at least 2 sessions to see your progression chart.</div>`;
+    } else {
+      const avg = entries.reduce((sum, e) => sum + e.seconds, 0) / count;
+      const best = Math.max(...entries.map(e => e.seconds));
+      document.getElementById("statAvg").textContent = formatDuration(avg);
+      document.getElementById("statBest").textContent = formatDuration(best);
+
+      const trendEl = document.getElementById("statTrend");
+      if (count >= 2) {
+        const mid = Math.floor(count / 2);
+        const firstHalf = entries.slice(0, mid).reduce((s, e) => s + e.seconds, 0) / mid;
+        const secondHalf = entries.slice(mid).reduce((s, e) => s + e.seconds, 0) / (count - mid);
+        const pct = ((secondHalf - firstHalf) / firstHalf) * 100;
+        trendEl.textContent = `${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%`;
+        trendEl.className = `stat-val ${pct >= 0 ? "trend-up" : "trend-down"}`;
+      } else {
+        trendEl.textContent = "Need 2+";
+        trendEl.className = "stat-val";
+      }
+      renderChart(entries);
+    }
+
+    document.getElementById("categorySummaryBody").innerHTML = data.sheets.map(s => {
+      const c = s.entries.length;
+      const avg = c ? formatDuration(s.entries.reduce((sum, e) => sum + e.seconds, 0) / c) : "--:--";
+      const best = c ? formatDuration(Math.max(...s.entries.map(e => e.seconds))) : "--:--";
+      return `<tr><td>${s.name}</td><td>${c}</td><td>${avg}</td><td>${best}</td></tr>`;
+    }).join("");
+  }
+
+  function renderChart(entries) {
+    const container = document.getElementById("chartContainer");
+    if (entries.length < 2) {
+      container.innerHTML = `<div class="empty-state">Log at least 2 sessions to plot your trend line.</div>`;
+      return;
+    }
+
+    const showBench = document.getElementById("showBenchmark").checked;
+    const benchSec = 324;
+    const w = 600, h = 200, pad = 32;
+    const maxVal = Math.max(...entries.map(e => e.seconds), showBench ? benchSec : 0, 60) * 1.15;
+
+    const pts = entries.map((e, i) => ({
+      x: pad + (i / (entries.length - 1)) * (w - pad * 2),
+      y: h - pad - (e.seconds / maxVal) * (h - pad * 2),
+      e
+    }));
+
+    const pathD = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+    const benchY = h - pad - (benchSec / maxVal) * (h - pad * 2);
+
+    container.innerHTML = `
+      <svg viewBox="0 0 ${w} ${h}">
+        ${showBench ? `
+          <line x1="${pad}" y1="${benchY}" x2="${w - pad}" y2="${benchY}" stroke="#f59e0b" stroke-dasharray="5,5" stroke-width="1.5" opacity="0.7" />
+          <text x="${w - pad}" y="${benchY - 6}" fill="#f59e0b" font-size="11" text-anchor="end">5.4m Median</text>
+        ` : ""}
+        <path d="${pathD}" fill="none" stroke="#3b82f6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        ${pts.map(p => `
+          <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#10b981" stroke="#0f1115" stroke-width="2">
+            <title>${new Date(p.e.date).toLocaleDateString()}: ${formatDuration(p.e.seconds)}</title>
+          </circle>
+        `).join("")}
+        <text x="${pad}" y="${h - 8}" fill="#94a3b8" font-size="11">${new Date(entries[0].date).toLocaleDateString()}</text>
+        <text x="${w - pad}" y="${h - 8}" fill="#94a3b8" font-size="11" text-anchor="end">${new Date(entries[entries.length - 1].date).toLocaleDateString()}</text>
+      </svg>
+    `;
+  }
+
+  function switchTab(tabId, btnEl) {
+    document.querySelectorAll(".tab-view").forEach(el => el.classList.remove("active"));
+    document.getElementById("tab-" + tabId).classList.add("active");
+    document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+    btnEl.classList.add("active");
+    if (tabId === "analytics") renderAnalytics();
+  }
+
+  function renderAll() {
+    renderDropdowns();
+    renderSheets();
+    renderAnalytics();
+    syncTimerUI();
+  }
+
+  renderAll();
+</script>
+</body>
+</html>
