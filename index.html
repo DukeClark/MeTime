@@ -78,7 +78,18 @@
     .btn-ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
     .btn-sm { padding: 7px 12px; font-size: 0.82rem; }
 
-    /* Mini Pop-Out Overlay */
+    /* Hidden PiP Media Elements */
+    #pipCanvas, #pipVideo {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+      top: -10px;
+      left: -10px;
+    }
+
+    /* Fallback In-App Mini Overlay */
     #miniOverlay {
       display: none;
       position: fixed;
@@ -122,12 +133,7 @@
       min-width: 52px;
     }
     .mini-status-text.running { color: var(--green); }
-    .mini-close {
-      background: transparent;
-      color: var(--muted);
-      padding: 4px 6px;
-      font-size: 0.85rem;
-    }
+    .mini-close { background: transparent; color: var(--muted); padding: 4px 6px; font-size: 0.85rem; }
 
     /* Forms */
     label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; margin-top: 12px; }
@@ -208,8 +214,8 @@
 <header>
   <h1>Latency Tracker</h1>
   <div class="header-right">
-    <button class="btn-ghost btn-sm" onclick="openMiniOverlay()">Pop-Out</button>
-    <span class="badge">v1.2</span>
+    <button class="btn-ghost btn-sm" onclick="openMediaPopOut()">Pop-Out</button>
+    <span class="badge">v1.3</span>
   </div>
 </header>
 
@@ -359,7 +365,11 @@
   </section>
 </main>
 
-<!-- MINI POP-OUT OVERLAY -->
+<!-- HIDDEN MEDIA PIP ELEMENTS -->
+<canvas id="pipCanvas" width="320" height="180"></canvas>
+<video id="pipVideo" muted playsinline></video>
+
+<!-- FALLBACK IN-APP MINI OVERLAY -->
 <div id="miniOverlay">
   <span class="status-dot" id="miniDot"></span>
   <span class="mini-status-text" id="miniStatus">Idle</span>
@@ -387,8 +397,127 @@
   let startTime = 0;
   let elapsedMs = 0;
   let timerInterval = null;
-  let pipWindow = null;
 
+  // Media PiP state
+  const pipCanvas = document.getElementById("pipCanvas");
+  const pipCtx = pipCanvas.getContext("2d");
+  const pipVideo = document.getElementById("pipVideo");
+  let pipInitialized = false;
+  let isSyncingVideo = false;
+  let pipAnimFrame = null;
+
+  function drawPipFrame() {
+    const w = pipCanvas.width;
+    const h = pipCanvas.height;
+
+    // Dark background
+    pipCtx.fillStyle = "#181c24";
+    pipCtx.fillRect(0, 0, w, h);
+
+    // Pulsing ring when running
+    const cx = w / 2 - 58;
+    const cy = h / 2;
+    if (running) {
+      const pulse = (Math.sin(Date.now() / 260) + 1) / 2; // 0 to 1
+      pipCtx.beginPath();
+      pipCtx.arc(cx, cy, 14 + pulse * 14, 0, Math.PI * 2);
+      pipCtx.fillStyle = `rgba(16, 185, 129, ${(1 - pulse) * 0.45})`;
+      pipCtx.fill();
+    }
+
+    // Center dot
+    pipCtx.beginPath();
+    pipCtx.arc(cx, cy, 14, 0, Math.PI * 2);
+    pipCtx.fillStyle = running ? "#10b981" : "#64748b";
+    pipCtx.fill();
+
+    // Status label
+    pipCtx.fillStyle = running ? "#10b981" : "#94a3b8";
+    pipCtx.font = "bold 28px -apple-system, BlinkMacSystemFont, sans-serif";
+    pipCtx.textBaseline = "middle";
+    pipCtx.textAlign = "left";
+    pipCtx.fillText(running ? "LIVE" : (elapsedMs > 0 ? "PAUSED" : "READY"), cx + 30, cy);
+
+    // Subtle hint at bottom
+    pipCtx.fillStyle = "#64748b";
+    pipCtx.font = "13px -apple-system, BlinkMacSystemFont, sans-serif";
+    pipCtx.textAlign = "center";
+    pipCtx.fillText("Play / Pause to Start & Stop", w / 2, h - 22);
+
+    pipAnimFrame = requestAnimationFrame(drawPipFrame);
+  }
+
+  function initPipVideo() {
+    if (pipInitialized) return;
+    drawPipFrame();
+    const stream = pipCanvas.captureStream(15);
+    pipVideo.srcObject = stream;
+
+    // Sync PiP Play/Pause button with Timer Start/Stop
+    pipVideo.addEventListener("play", () => {
+      if (isSyncingVideo) return;
+      if (!running) startTimer();
+    });
+
+    pipVideo.addEventListener("pause", () => {
+      if (isSyncingVideo) return;
+      if (running) stopTimer();
+    });
+
+    pipInitialized = true;
+  }
+
+  async function openMediaPopOut() {
+    try {
+      initPipVideo();
+
+      // Must play briefly so the browser allows entering PiP
+      isSyncingVideo = true;
+      await pipVideo.play();
+      if (!running) {
+        // Keep video paused if timer isn't running yet, after entering PiP
+      }
+      isSyncingVideo = false;
+
+      if (document.pictureInPictureEnabled && !pipVideo.disablePictureInPicture) {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else {
+          await pipVideo.requestPictureInPicture();
+        }
+      } else if (typeof pipVideo.webkitSetPresentationMode === "function") {
+        // iOS Safari fallback
+        const mode = pipVideo.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture";
+        pipVideo.webkitSetPresentationMode(mode);
+      } else {
+        throw new Error("PiP not supported");
+      }
+
+      // Sync video playback state to timer state once popped out
+      syncPipPlayback();
+    } catch (err) {
+      // Fallback to in-app floating pill if browser blocks PiP
+      document.getElementById("miniOverlay").classList.add("visible");
+      syncTimerUI();
+    }
+  }
+
+  function syncPipPlayback() {
+    if (!pipInitialized) return;
+    isSyncingVideo = true;
+    if (running && pipVideo.paused) {
+      pipVideo.play().catch(() => {});
+    } else if (!running && !pipVideo.paused) {
+      pipVideo.pause();
+    }
+    setTimeout(() => { isSyncingVideo = false; }, 100);
+  }
+
+  function closeMiniOverlay() {
+    document.getElementById("miniOverlay").classList.remove("visible");
+  }
+
+  // Data Management
   function migrateData(raw) {
     if (!raw || !Array.isArray(raw.sheets)) throw new Error("Invalid backup format.");
     const migrated = {
@@ -437,6 +566,7 @@
       document.getElementById("manualTime").value = formatDuration(elapsedMs / 1000);
     }, 100);
     syncTimerUI();
+    syncPipPlayback();
   }
 
   function stopTimer() {
@@ -444,6 +574,7 @@
     running = false;
     clearInterval(timerInterval);
     syncTimerUI();
+    syncPipPlayback();
   }
 
   function toggleTimer() {
@@ -460,7 +591,6 @@
   }
 
   function syncTimerUI() {
-    // Main button
     const btn = document.getElementById("startPauseBtn");
     if (running) {
       btn.textContent = "Stop";
@@ -470,7 +600,6 @@
       btn.className = "btn-primary";
     }
 
-    // In-app mini overlay
     const dot = document.getElementById("miniDot");
     const status = document.getElementById("miniStatus");
     if (running) {
@@ -482,59 +611,6 @@
       status.classList.remove("running");
       status.textContent = elapsedMs > 0 ? "Paused" : "Idle";
     }
-
-    // Desktop Picture-in-Picture window (if open)
-    if (pipWindow && !pipWindow.closed) {
-      const pipDot = pipWindow.document.getElementById("pipDot");
-      const pipStatus = pipWindow.document.getElementById("pipStatus");
-      if (pipDot && pipStatus) {
-        pipDot.className = running ? "dot running" : "dot";
-        pipStatus.className = running ? "status running" : "status";
-        pipStatus.textContent = running ? "Live" : (elapsedMs > 0 ? "Paused" : "Idle");
-      }
-    }
-  }
-
-  // Mini Overlay & Desktop Document PiP
-  async function openMiniOverlay() {
-    if ("documentPictureInPicture" in window) {
-      try {
-        if (pipWindow && !pipWindow.closed) {
-          pipWindow.focus();
-          return;
-        }
-        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 250, height: 84 });
-        pipWindow.document.body.innerHTML = `
-          <style>
-            body { margin:0; background:#181c24; color:#f1f5f9; font-family:-apple-system,sans-serif; display:flex; align-items:center; justify-content:center; gap:10px; height:100vh; padding:0 12px; box-sizing:border-box; }
-            .dot { width:10px; height:10px; border-radius:50%; background:#94a3b8; flex-shrink:0; }
-            .dot.running { background:#10b981; animation:p 1.4s infinite; }
-            @keyframes p { 0%{box-shadow:0 0 0 0 rgba(16,185,129,.7)} 70%{box-shadow:0 0 0 8px rgba(16,185,129,0)} 100%{box-shadow:0 0 0 0 rgba(16,185,129,0)} }
-            .status { font-size:12px; font-weight:700; text-transform:uppercase; color:#94a3b8; min-width:44px; }
-            .status.running { color:#10b981; }
-            button { border:none; border-radius:8px; padding:8px 12px; font-weight:600; font-size:13px; cursor:pointer; }
-            .start { background:#10b981; color:#052e16; }
-            .stop { background:#ef4444; color:#fff; }
-          </style>
-          <span id="pipDot" class="dot"></span>
-          <span id="pipStatus" class="status">Idle</span>
-          <button class="start" id="pipStart">Start</button>
-          <button class="stop" id="pipStop">Stop</button>
-        `;
-        pipWindow.document.getElementById("pipStart").onclick = () => startTimer();
-        pipWindow.document.getElementById("pipStop").onclick = () => stopTimer();
-        syncTimerUI();
-        return;
-      } catch (e) {
-        // Fallback to in-app overlay if PiP fails
-      }
-    }
-    document.getElementById("miniOverlay").classList.add("visible");
-    syncTimerUI();
-  }
-
-  function closeMiniOverlay() {
-    document.getElementById("miniOverlay").classList.remove("visible");
   }
 
   // Backup & Restore
